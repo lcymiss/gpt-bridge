@@ -1,14 +1,14 @@
 # gpt-bridge
 
-Antigravity ↔ ChatGPT Desktop 跨 Agent 协作桥接系统（Windows 11），封装为 Antigravity 全局 Skill、11 个 `/gpt-*` 快捷命令与零依赖本地 stdio MCP Server。
+Antigravity ↔ ChatGPT Desktop 跨 Agent 协作桥接系统（Windows 11），封装为 Antigravity 全局 Skill、12 个 `/gpt-*` 快捷命令与零依赖本地 stdio MCP Server。
 
-Antigravity 作为主控 Agent，可通过自然语言或斜杠命令统一调度 **ChatGPT Desktop Codex 本地会话** 与 **ChatGPT Chat 云端会话**，实现自动新建持久化会话、完整保留用户与助手消息气泡、多轮历史续接、同步等待回复、后台异步派发、多会话隔离管理、崩溃恢复及桌面端直达打开。
+Antigravity 作为主控 Agent，可通过自然语言或斜杠命令统一调度 **ChatGPT Chat 云端会话**、**ChatGPT Work 模式云端任务** 与 **ChatGPT Desktop Codex 本地会话**，实现自动新建持久化会话、完整保留用户与助手消息气泡、多轮历史续接、同步等待回复、后台异步派发、多会话隔离管理、崩溃恢复及桌面端直达打开。
 
 ## 核心特性
 
-- **双引擎统一调度**：
+- **三模式统一调度（Chat / Work / Codex）**：
   - **Codex 本地会话（`codex_adapter.py`）**：动态定位 MSIX `OpenAI.Codex` 中的 `codex.exe`（自动适配桌面端更新），支持 `codex exec` / `codex exec resume --json`、`codex queue --resume`、官方 `codex app-server` JSON-RPC 2.0（`stdio://`）以及 `codex://threads/<id>` 桌面端深层链接。默认只读、默认继承本机 `~/.codex/config.toml` 模型与推理强度。
-  - **Chat 云端会话（`chat_adapter.py`）**：基于本机 Chrome + 独立持久化 Profile 的 CDP 自动化操作 `https://chatgpt.com/`，天然同步至 ChatGPT Desktop、Web 与移动端。完整保留中文、换行、Markdown 表格、LaTeX 公式与 CodeMirror 代码块，无固定延时，严格校验用户气泡出现与真实生成完成态。
+  - **Chat & Work 云端会话（`chat_adapter.py`）**：基于本机 Chrome + 独立持久化 Profile 的 CDP 自动化操作 `https://chatgpt.com/`，自动识别并切换网页端「聊天（Chat）」与「工作（Work）」分段开关（避免跨会话串扰），天然同步至 ChatGPT Desktop、Web 与移动端。完整保留中文、换行、Markdown 表格、LaTeX 公式与 CodeMirror 代码块，无固定延时，严格校验用户气泡出现与真实最终答复完成态（跳过折叠思考摘要）。
 - **零额外重依赖**：基于 Python 3（仅需 `requests` 与 `websockets`）+ Windows PowerShell，无需 Playwright，无需切换付费 OpenAI API。
 - **并发安全会话管理（`session_manager.py`）**：SQLite WAL 模式记录会话与任务元数据，支持任务号/会话 ID/关键词精准定位、同名消歧、`idempotency_key` 幂等防重与崩溃 PID 回收；默认不持久化敏感聊天正文。
 - **异步后台守护进程（`bridge.py daemon`）**：支持 `/gpt-send` 立即返回 `task_id`、后台并发执行多会话任务及持久化 Chrome 登录态复用。
@@ -64,6 +64,7 @@ python "$env:USERPROFILE\.gemini\config\skills\gpt-bridge\scripts\bridge.py" doc
 | 命令 | 功能 |
 |---|---|
 | `/gpt-chat` | 新建 Chat 云端会话并发送消息 |
+| `/gpt-work` | 新建 ChatGPT Work（工作）模式云端会话并执行任务 |
 | `/gpt-codex` | 新建 Codex 本地持久化会话（默认只读） |
 | `/gpt-ask` | 发送问题，同步等待 GPT 回复并返回结果 |
 | `/gpt-send` | 异步派发任务，立即返回 `task_id` |
@@ -83,6 +84,9 @@ python "$env:USERPROFILE\.gemini\config\skills\gpt-bridge\scripts\bridge.py" dae
 
 # 新建 Chat 云端会话
 python "$env:USERPROFILE\.gemini\config\skills\gpt-bridge\scripts\bridge.py" chat --prompt "请解释快速傅里叶变换（FFT）的基本原理"
+
+# 新建 Work（工作）模式云端会话
+python "$env:USERPROFILE\.gemini\config\skills\gpt-bridge\scripts\bridge.py" work --prompt "帮我系统梳理快速傅里叶变换的工程实现要点"
 
 # 新建 Codex 本地只读会话
 python "$env:USERPROFILE\.gemini\config\skills\gpt-bridge\scripts\bridge.py" codex --workdir "." --sandbox read-only --prompt "只读检查当前项目代码结构"

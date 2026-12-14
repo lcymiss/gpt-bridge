@@ -32,6 +32,21 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "gpt_work",
+        "description": "Create a new ChatGPT Work mode cloud conversation (synced to Desktop/Web/Mobile) and send a prompt.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "Original prompt text to send in Work mode"},
+                "title": {"type": "string", "description": "Optional session title"},
+                "async_mode": {"type": "boolean", "description": "If true, dispatch asynchronously and return task_id immediately"},
+                "open_desktop": {"type": "boolean", "description": "Open conversation in ChatGPT Desktop after completion"},
+                "attachments": {"type": "array", "items": {"type": "string"}, "description": "Optional local file paths to attach"},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
         "name": "gpt_codex",
         "description": "Create a new persistent Codex local session (read-only by default) and run a task.",
         "inputSchema": {
@@ -57,7 +72,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "ref": {"type": "string", "description": "task_id, session_id, external_id, or unambiguous title keyword"},
                 "last": {"type": "boolean", "description": "Continue most recent session"},
-                "mode": {"type": "string", "enum": ["chat", "codex"]},
+                "mode": {"type": "string", "enum": ["chat", "work", "codex"]},
                 "prompt": {"type": "string", "description": "Follow-up message"},
                 "async_mode": {"type": "boolean"},
             },
@@ -70,7 +85,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "mode": {"type": "string", "enum": ["chat", "codex"]},
+                "mode": {"type": "string", "enum": ["chat", "work", "codex"]},
                 "query": {"type": "string"},
                 "tasks": {"type": "boolean"},
                 "limit": {"type": "integer", "default": 20},
@@ -108,7 +123,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "ref": {"type": "string"},
                 "last": {"type": "boolean"},
-                "mode": {"type": "string", "enum": ["chat", "codex"]},
+                "mode": {"type": "string", "enum": ["chat", "work", "codex"]},
             },
         },
     },
@@ -147,8 +162,8 @@ def _dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
     cli: list[str] = []
     stdin_text: str | None = None
 
-    if name == "gpt_chat":
-        cli.append("chat")
+    if name in ("gpt_chat", "gpt_work"):
+        cli.append("work" if name == "gpt_work" else "chat")
         stdin_text = str(args["prompt"])
         if args.get("title"):
             cli.extend(["--title", str(args["title"])])

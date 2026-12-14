@@ -176,6 +176,7 @@ def _execute_chat_task(
     session: dict[str, Any],
     *,
     prompt: str,
+    web_mode: str = "chat",
     attachments: list[str] | None,
     take_screenshot: bool,
     open_desktop: bool,
@@ -190,6 +191,7 @@ def _execute_chat_task(
     try:
         res = run_chat_cdp(
             prompt,
+            web_mode=web_mode,
             conversation_id=session.get("external_id") or None,
             conversation_url=session.get("conversation_url") or None,
             attachments=attachments,
@@ -213,7 +215,11 @@ def _execute_chat_task(
             result_path=str(out_path),
             screenshot_path=res.screenshot_path,
             worker_pid=0,
-            meta={"user_bubble_verified": res.user_bubble_verified, "turn_count": res.turn_count},
+            meta={
+                "user_bubble_verified": res.user_bubble_verified,
+                "turn_count": res.turn_count,
+                "web_mode": res.web_mode,
+            },
         )
         assert updated is not None
         if open_desktop and res.conversation_url:
@@ -305,18 +311,24 @@ def _handle_new_codex(args: argparse.Namespace, sm: SessionManager, settings: di
     return 0
 
 
-def _handle_new_chat(args: argparse.Namespace, sm: SessionManager, settings: dict[str, Any]) -> int:
+def _handle_new_chat(
+    args: argparse.Namespace,
+    sm: SessionManager,
+    settings: dict[str, Any],
+    *,
+    web_mode: str = "chat",
+) -> int:
     check_recursion_guard(settings)
     prompt = read_prompt_input(args.prompt, args.prompt_file)
     title = derive_title(prompt, args.title, int(settings["storage"].get("max_title_length", 80)))
     project = str(Path(args.project).resolve()) if getattr(args, "project", None) else ""
-    idem_key = compute_idempotency_key("chat", prompt, session_ref=None, explicit_key=args.idempotency_key)
+    idem_key = compute_idempotency_key(web_mode, prompt, session_ref=None, explicit_key=args.idempotency_key)
 
-    session = sm.create_session(mode="chat", title=title, project=project)
+    session = sm.create_session(mode=web_mode, title=title, project=project)
     try:
         task = sm.create_task(
             session_id=session["session_id"],
-            mode="chat",
+            mode=web_mode,
             title=title,
             status="queued",
             idempotency_key=idem_key,
@@ -330,7 +342,7 @@ def _handle_new_chat(args: argparse.Namespace, sm: SessionManager, settings: dic
 
     if args.async_mode:
         job = {
-            "mode": "chat",
+            "mode": web_mode,
             "session_id": session["session_id"],
             "prompt": prompt,
             "attachments": args.attachments or [],
@@ -352,6 +364,7 @@ def _handle_new_chat(args: argparse.Namespace, sm: SessionManager, settings: dic
             task["task_id"],
             session,
             prompt=prompt,
+            web_mode=web_mode,
             attachments=args.attachments or [],
             take_screenshot=bool(args.screenshot),
             open_desktop=bool(args.open_desktop),
@@ -364,7 +377,7 @@ def _handle_new_chat(args: argparse.Namespace, sm: SessionManager, settings: dic
             {
                 "task_id": task["task_id"],
                 "session_id": session["session_id"],
-                "mode": "chat",
+                "mode": web_mode,
                 "status": "needs_auth",
                 "error_message": str(exc),
                 "url": exc.url,
@@ -477,6 +490,7 @@ def _handle_continue(args: argparse.Namespace, sm: SessionManager, settings: dic
             task["task_id"],
             session,
             prompt=prompt,
+            web_mode=mode,
             attachments=args.attachments or [],
             take_screenshot=bool(args.screenshot),
             open_desktop=bool(args.open_desktop),
@@ -489,7 +503,7 @@ def _handle_continue(args: argparse.Namespace, sm: SessionManager, settings: dic
             {
                 "task_id": task["task_id"],
                 "session_id": session["session_id"],
-                "mode": "chat",
+                "mode": mode,
                 "status": "needs_auth",
                 "error_message": str(exc),
                 "url": exc.url,
@@ -561,6 +575,7 @@ def _handle_daemon(args: argparse.Namespace, sm: SessionManager, settings: dict[
                     tid,
                     sess,
                     prompt=job["prompt"],
+                    web_mode=job.get("mode", "chat"),
                     attachments=job.get("attachments") or [],
                     take_screenshot=bool(job.get("screenshot", False)),
                     open_desktop=bool(job.get("open_desktop", False)),
@@ -632,6 +647,7 @@ def _handle_worker(args: argparse.Namespace, sm: SessionManager, settings: dict[
                 args.task_id,
                 session,
                 prompt=job["prompt"],
+                web_mode=job.get("mode", "chat"),
                 attachments=job.get("attachments") or [],
                 take_screenshot=bool(job.get("screenshot", False)),
                 open_desktop=bool(job.get("open_desktop", False)),
@@ -800,6 +816,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat.add_argument("--idempotency-key", help="Optional deduplication key")
     p_chat.add_argument("--allow-duplicate", action="store_true", help="Bypass duplicate idempotency check")
 
+    # work (ChatGPT Work cloud mode)
+    p_work = sub.add_parser("work", help="Create a new ChatGPT Work cloud conversation and send a message")
+    p_work.add_argument("--prompt", help="Prompt text")
+    p_work.add_argument("--prompt-file", help="Path to UTF-8 prompt file")
+    p_work.add_argument("--title", help="Optional session title")
+    p_work.add_argument("--project", help="Optional associated project path")
+    p_work.add_argument("--attachments", nargs="*", help="Optional file/image/PDF paths to attach")
+    p_work.add_argument("--async", dest="async_mode", action="store_true", help="Send asynchronously and return task_id immediately")
+    p_work.add_argument("--screenshot", action="store_true", help="Capture page screenshot after reply completes")
+    p_work.add_argument("--open-desktop", action="store_true", help="Open conversation in ChatGPT Desktop after completion")
+    p_work.add_argument("--timeout", type=int, default=600, help="Max wait seconds (Work tasks may run longer)")
+    p_work.add_argument("--idempotency-key", help="Optional deduplication key")
+    p_work.add_argument("--allow-duplicate", action="store_true", help="Bypass duplicate idempotency check")
+
     # codex
     p_codex = sub.add_parser("codex", help="Create a new Codex local persistent session and execute a task")
     p_codex.add_argument("--prompt", help="Prompt text")
@@ -819,7 +849,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ask (sync wrapper)
     p_ask = sub.add_parser("ask", help="Send a prompt synchronously and return GPT's reply")
-    p_ask.add_argument("--mode", choices=["chat", "codex"], default="chat")
+    p_ask.add_argument("--mode", choices=["chat", "work", "codex"], default="chat")
     p_ask.add_argument("--prompt")
     p_ask.add_argument("--prompt-file")
     p_ask.add_argument("--title")
@@ -840,7 +870,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # send (async wrapper)
     p_send = sub.add_parser("send", help="Send a task asynchronously and return task_id immediately")
-    p_send.add_argument("--mode", choices=["chat", "codex"], default="chat")
+    p_send.add_argument("--mode", choices=["chat", "work", "codex"], default="chat")
     p_send.add_argument("--prompt")
     p_send.add_argument("--prompt-file")
     p_send.add_argument("--title")
@@ -863,7 +893,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cont = sub.add_parser("continue", help="Continue an existing Chat or Codex session")
     p_cont.add_argument("ref", nargs="?", help="task_id, session_id, external_id, or unambiguous keyword")
     p_cont.add_argument("--last", action="store_true", help="Continue the most recent session")
-    p_cont.add_argument("--mode", choices=["chat", "codex"], help="Optional mode filter")
+    p_cont.add_argument("--mode", choices=["chat", "work", "codex"], help="Optional mode filter")
     p_cont.add_argument("--project", help="Optional project filter")
     p_cont.add_argument("--prompt")
     p_cont.add_argument("--prompt-file")
@@ -884,7 +914,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # list
     p_list = sub.add_parser("list", help="List managed GPT sessions or tasks")
-    p_list.add_argument("--mode", choices=["chat", "codex"])
+    p_list.add_argument("--mode", choices=["chat", "work", "codex"])
     p_list.add_argument("--project")
     p_list.add_argument("--query", "-q")
     p_list.add_argument("--tasks", action="store_true", help="List individual tasks instead of sessions")
@@ -895,7 +925,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_open = sub.add_parser("open", help="Open a managed session in ChatGPT Desktop or browser")
     p_open.add_argument("ref", nargs="?", help="task_id, session_id, external_id, or keyword")
     p_open.add_argument("--last", action="store_true")
-    p_open.add_argument("--mode", choices=["chat", "codex"])
+    p_open.add_argument("--mode", choices=["chat", "work", "codex"])
     p_open.add_argument("--browser", action="store_true", help="Force opening Chat URL in default browser")
     p_open.add_argument("--screenshot-desktop", help="Optional path to capture ChatGPT Desktop window screenshot")
 
@@ -915,7 +945,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # review
     p_rev = sub.add_parser("review", help="Ask GPT to independently review Antigravity's analysis")
-    p_rev.add_argument("--mode", choices=["chat", "codex"], default="codex")
+    p_rev.add_argument("--mode", choices=["chat", "work", "codex"], default="codex")
     p_rev.add_argument("--topic", required=True)
     p_rev.add_argument("--analysis")
     p_rev.add_argument("--analysis-file")
@@ -976,13 +1006,19 @@ def main(argv: list[str] | None = None) -> int:
         if cmd == "codex":
             return _handle_new_codex(args, sm, settings)
         if cmd == "chat":
-            return _handle_new_chat(args, sm, settings)
+            return _handle_new_chat(args, sm, settings, web_mode="chat")
+        if cmd == "work":
+            return _handle_new_chat(args, sm, settings, web_mode="work")
         if cmd == "ask":
             args.async_mode = False
-            return _handle_new_codex(args, sm, settings) if args.mode == "codex" else _handle_new_chat(args, sm, settings)
+            if args.mode == "codex":
+                return _handle_new_codex(args, sm, settings)
+            return _handle_new_chat(args, sm, settings, web_mode=args.mode)
         if cmd == "send":
             args.async_mode = True
-            return _handle_new_codex(args, sm, settings) if args.mode == "codex" else _handle_new_chat(args, sm, settings)
+            if args.mode == "codex":
+                return _handle_new_codex(args, sm, settings)
+            return _handle_new_chat(args, sm, settings, web_mode=args.mode)
         if cmd == "continue":
             return _handle_continue(args, sm, settings)
         if cmd == "list":
@@ -1014,7 +1050,7 @@ def main(argv: list[str] | None = None) -> int:
             args.project = args.workdir
             args.idempotency_key = None
             args.allow_duplicate = False
-            return _handle_new_codex(args, sm, settings) if args.mode == "codex" else _handle_new_chat(args, sm, settings)
+            return _handle_new_codex(args, sm, settings) if args.mode == "codex" else _handle_new_chat(args, sm, settings, web_mode=args.mode)
         if cmd == "queue":
             try:
                 sess = sm.resolve_session(args.ref, mode="codex")

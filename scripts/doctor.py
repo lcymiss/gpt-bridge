@@ -19,6 +19,7 @@ from session_manager import SessionManager
 EXPECTED_SLASH_SKILLS = [
     "gpt-bridge",
     "gpt-chat",
+    "gpt-work",
     "gpt-codex",
     "gpt-ask",
     "gpt-send",

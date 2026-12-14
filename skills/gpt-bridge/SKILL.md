@@ -1,13 +1,13 @@
 ---
 name: gpt-bridge
 description: >-
-  Cross-agent collaboration bridge between Antigravity and ChatGPT Desktop (both
-  Chat cloud conversations synced to Desktop/Web/Mobile and local Codex sessions).
-  Use whenever the user asks Antigravity to send a question/task to GPT or ChatGPT,
-  create a new Chat or Codex session, keep real chat bubbles/history, continue a
-  previous GPT conversation, dispatch async GPT tasks without waiting, run
-  dual-model cross-verification/review with GPT, open a GPT session in ChatGPT
-  Desktop, or manage multiple parallel GPT sessions.
+  Cross-agent collaboration bridge between Antigravity and ChatGPT Desktop (Chat
+  cloud conversations, Work mode cloud tasks synced to Desktop/Web/Mobile, and
+  local Codex sessions). Use whenever the user asks Antigravity to send a
+  question/task to GPT or ChatGPT, use Chat/Work/Codex mode, create a new
+  session, keep real chat bubbles/history, continue a previous GPT conversation,
+  dispatch async GPT tasks without waiting, run dual-model cross-verification
+  with GPT, open a GPT session in ChatGPT Desktop, or manage parallel GPT sessions.
 ---
 
 # GPT Bridge (`gpt-bridge`)
@@ -38,10 +38,11 @@ This keeps the persistent Chrome CDP window alive and executes queued async task
 
 | User Intent | Subcommand / Flags | Behavior |
 |---|---|---|
-| Cloud Chat (explain concepts, literature, general Q&A, Chat mode) | `chat --prompt-file <file>` | Creates a new persistent cloud ChatGPT conversation on `chatgpt.com`, verifies user bubble, waits for real DOM completion, saves `conversation_id` & URL to `sessions.db`, returns Markdown/LaTeX reply. |
+| Cloud Chat (explain concepts, literature, general Q&A, Chat mode) | `chat --prompt-file <file>` | Explicitly ensures standard Chat mode (`聊天`/`Chat`), creates a persistent cloud conversation on `chatgpt.com`, verifies user bubble, waits for real DOM completion, saves `conversation_id` & URL to `sessions.db`, returns Markdown/LaTeX reply. |
+| Cloud Work Mode (multi-step research, documents, Work / 工作 mode) | `work --prompt-file <file>` | Explicitly toggles ChatGPT Web into **Work / 工作** mode, creates a persistent cloud Work session synced to Desktop/Web/Mobile, verifies user bubble, waits for completion, and returns the reply. |
 | Local Engineering / Codebase (Codex mode, inspect/debug project) | `codex --workdir "<dir>" --sandbox read-only --prompt-file <file>` | Creates a new persistent Codex local thread (inherits `~/.codex/config.toml` model/effort by default), returns real `thread_id`, `codex://threads/<id>`, and final reply. |
-| Continue Previous Session | `continue "<task_id\|session_id\|keyword>" --prompt-file <file>` (or `--last --mode chat\|codex`) | Appends a follow-up turn to the exact historical Chat or Codex session, preserving full context. If multiple titles match, stops and asks user to disambiguate. |
-| Async / Fire-and-Forget Dispatch | `send --mode chat\|codex --prompt-file <file>` | Spawns a detached background worker and immediately returns `task_id` so Antigravity can continue its own work. |
+| Continue Previous Session | `continue "<task_id\|session_id\|keyword>" --prompt-file <file>` (or `--last --mode chat\|work\|codex`) | Appends a follow-up turn to the exact historical Chat, Work, or Codex session, preserving full context. If multiple titles match, stops and asks user to disambiguate. |
+| Async / Fire-and-Forget Dispatch | `send --mode chat\|work\|codex --prompt-file <file>` | Spawns a detached background worker and immediately returns `task_id` so Antigravity can continue its own work. |
 | Check Background Status / Fetch Result | `status [task_id]` / `result <task_id> [--wait]` | Inspects live status (`queued`, `running`, `needs_auth`, `completed`, `failed`) and fetches the saved reply. |
 | List Managed Sessions | `list [--mode chat\|codex] [--query "<kw>"] [--tasks]` | Searches `sessions.db` by title, keyword, project, or task ID. |
 | Open in ChatGPT Desktop | `open <ref> [--last]` | Opens Codex threads via `codex://threads/<thread_id>` or Chat threads via `chatgpt-desktop.exe --app-uri-handler`. |

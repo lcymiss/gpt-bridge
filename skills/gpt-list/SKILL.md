@@ -10,5 +10,5 @@ Follow the shared core skill [gpt-bridge](../gpt-bridge/SKILL.md).
 Run `bridge.py list` with `BypassSandbox: true`:
 
 ```powershell
-python "%USERPROFILE%/.gemini/config/skills/gpt-bridge/scripts/bridge.py" list [--mode chat|codex] [--query "<keyword>"] [--tasks]
+python "%USERPROFILE%/.gemini/config/skills/gpt-bridge/scripts/bridge.py" list [--mode chat|work|codex] [--query "<keyword>"] [--tasks]
 ```

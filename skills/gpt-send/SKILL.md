@@ -10,7 +10,7 @@ Follow the shared core skill [gpt-bridge](../gpt-bridge/SKILL.md).
 Run `bridge.py send` with `BypassSandbox: true`:
 
 ```powershell
-python "%USERPROFILE%/.gemini/config/skills/gpt-bridge/scripts/bridge.py" send --mode <chat|codex> --prompt-file "<utf8-prompt-file>"
+python "%USERPROFILE%/.gemini/config/skills/gpt-bridge/scripts/bridge.py" send --mode <chat|work|codex> --prompt-file "<utf8-prompt-file>"
 ```
 
 - Immediately report the returned `task_id` and continue Antigravity's main task without blocking.

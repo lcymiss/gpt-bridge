@@ -49,6 +49,7 @@ class ChatRunResult:
     reply: str
     title: str
     user_bubble_verified: bool
+    web_mode: str = "chat"
     screenshot_path: str = ""
     turn_count: int = 0
 
@@ -113,13 +114,28 @@ _STATE_INSPECT_JS = r"""
   const modeBtn = document.querySelector('button[aria-label*="切换模式"], button[aria-label*="Switch mode"]');
   const currentModeLabel = modeBtn ? (modeBtn.getAttribute('aria-label') || modeBtn.innerText || '') : '';
 
+  const toggleBtns = Array.from(document.querySelectorAll('button[aria-pressed]'));
+  const chatToggle = toggleBtns.find(b => /^(聊天|Chat)$/i.test((b.innerText || '').trim()));
+  const workToggle = toggleBtns.find(b => /^(工作|Work)$/i.test((b.innerText || '').trim()));
+  const composerLabel = composer ? (composer.getAttribute('aria-label') || composer.getAttribute('data-placeholder') || '') : '';
+  const activeWebMode = (
+    (workToggle && workToggle.getAttribute('aria-pressed') === 'true') || /工作|Work with ChatGPT/i.test(composerLabel)
+  ) ? 'work' : 'chat';
+
   const userEls = (() => {
     const modern = Array.from(document.querySelectorAll('[data-user-message-bubble="true"]'));
     return modern.length ? modern : Array.from(document.querySelectorAll('[data-message-author-role="user"]'));
   })();
   const assistantEls = (() => {
-    const modern = Array.from(document.querySelectorAll('[data-dil-response]'));
-    return modern.length ? modern : Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+    const workDirect = Array.from(document.querySelectorAll('[data-markdown-text-style="assistant-message"]'));
+    if (workDirect.length) return workDirect;
+    const workBody = Array.from(document.querySelectorAll('[data-final-response] [data-response-body]'));
+    if (workBody.length) return workBody;
+    const dilMsg = Array.from(document.querySelectorAll('[data-dil-response][data-dil-message-id]'));
+    if (dilMsg.length) return dilMsg;
+    const legacy = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+    if (legacy.length) return legacy;
+    return Array.from(document.querySelectorAll('[data-dil-response]'));
   })();
 
   const lastUserText = userEls.length ? (userEls[userEls.length - 1].innerText || '').trim() : '';
@@ -149,7 +165,7 @@ _STATE_INSPECT_JS = r"""
   }
 
   let conversationId = '';
-  const m = href.match(/\/c\/([a-zA-Z0-9-]+)/);
+  const m = href.match(/\/(?:c|w)\/([a-zA-Z0-9-]+)/);
   if (m) conversationId = m[1];
 
   return {
@@ -157,6 +173,10 @@ _STATE_INSPECT_JS = r"""
     title,
     conversationId,
     currentModeLabel,
+    activeWebMode,
+    hasChatToggle: !!chatToggle,
+    hasWorkToggle: !!workToggle,
+    composerLabel,
     isCloudflare,
     isAuthPage,
     isGuestLoggedOut,
@@ -177,8 +197,17 @@ _STATE_INSPECT_JS = r"""
 
 _EXTRACT_LAST_ASSISTANT_MD_JS = r"""
 (() => {
-  const modern = Array.from(document.querySelectorAll('[data-dil-response]'));
-  const assistantEls = modern.length ? modern : Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+  const assistantEls = (() => {
+    const workDirect = Array.from(document.querySelectorAll('[data-markdown-text-style="assistant-message"]'));
+    if (workDirect.length) return workDirect;
+    const workBody = Array.from(document.querySelectorAll('[data-final-response] [data-response-body]'));
+    if (workBody.length) return workBody;
+    const dilMsg = Array.from(document.querySelectorAll('[data-dil-response][data-dil-message-id]'));
+    if (dilMsg.length) return dilMsg;
+    const legacy = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+    if (legacy.length) return legacy;
+    return Array.from(document.querySelectorAll('[data-dil-response]'));
+  })();
   if (!assistantEls.length) return '';
   const root = assistantEls[assistantEls.length - 1];
   const contentRoot = root.querySelector('.markdown') || root;
@@ -688,9 +717,62 @@ async def _submit_prompt(cdp: _AsyncCDP) -> None:
     )
 
 
+async def _ensure_web_mode(cdp: _AsyncCDP, target_mode: str) -> str:
+    """Explicitly switch between standard Chat ('chat') and Work ('work') mode on chatgpt.com."""
+    desired = "work" if target_mode.lower() == "work" else "chat"
+    try:
+        await cdp.call("Page.bringToFront")
+    except Exception:
+        pass
+
+    deadline = time.monotonic() + 8.0
+    while time.monotonic() < deadline:
+        res = await _eval_js(
+            cdp,
+            rf"""
+            (() => {{
+              const target = {json.dumps(desired)};
+              const btns = Array.from(document.querySelectorAll('button[aria-pressed]'));
+              const chatBtn = btns.find(b => /^(聊天|Chat)$/i.test((b.innerText || '').trim()));
+              const workBtn = btns.find(b => /^(工作|Work)$/i.test((b.innerText || '').trim()));
+              const wanted = target === 'work' ? workBtn : chatBtn;
+              if (!wanted) {{
+                return {{ found: false, hasChat: !!chatBtn, hasWork: !!workBtn }};
+              }}
+              if (wanted.getAttribute('aria-pressed') === 'true') {{
+                return {{ found: true, active: target, switched: false }};
+              }}
+              wanted.click();
+              return {{ found: true, active: target, switched: true }};
+            }})()
+            """,
+        ) or {}
+        if res.get("found"):
+            if not res.get("switched"):
+                return desired
+            await asyncio.sleep(0.5)
+            # Confirm aria-pressed flipped to true
+            state = await _eval_js(cdp, _STATE_INSPECT_JS) or {}
+            if state.get("activeWebMode") == desired:
+                return desired
+        else:
+            if desired == "chat":
+                # Accounts without the Chat/Work segmented bar default to standard Chat
+                return "chat"
+            await asyncio.sleep(0.4)
+
+    if desired == "work":
+        raise RuntimeError(
+            "Could not find or activate the 'Work / 工作' mode toggle on chatgpt.com. "
+            "Verify that your ChatGPT account supports Work mode on the web."
+        )
+    return "chat"
+
+
 async def _run_chat_cdp_async(
     prompt: str,
     *,
+    web_mode: str = "chat",
     conversation_id: str | None = None,
     conversation_url: str | None = None,
     attachments: list[str] | None = None,
@@ -733,9 +815,9 @@ async def _run_chat_cdp_async(
 
         # Navigate explicitly if tab isn't already on target URL
         cur_href = str(await _eval_js(cdp, "window.location.href") or "")
-        if conversation_id and f"/c/{conversation_id}" not in cur_href:
+        if conversation_id and f"/{conversation_id}" not in cur_href:
             await cdp.call("Page.navigate", {"url": target_url})
-        elif not conversation_id and (not cur_href.startswith(base_url) or "/c/" in cur_href):
+        elif not conversation_id and (not cur_href.startswith(base_url) or "/c/" in cur_href or "/w/" in cur_href):
             await cdp.call("Page.navigate", {"url": target_url})
 
         # Wait for page ready (composer OR auth/cloudflare detection)
@@ -771,6 +853,12 @@ async def _run_chat_cdp_async(
                 raise RuntimeError(
                     "ChatGPT is currently in Temporary Chat mode. Switch to standard savable Chat mode and retry."
                 )
+
+        # For new conversations, explicitly enforce requested Chat vs Work mode
+        active_mode = web_mode
+        if not conversation_id and not conversation_url:
+            active_mode = await _ensure_web_mode(cdp, web_mode)
+            state = await _eval_js(cdp, _STATE_INSPECT_JS) or {}
 
         before_user_count = int(state.get("userCount", 0))
         before_assistant_count = int(state.get("assistantCount", 0))
@@ -879,6 +967,7 @@ async def _run_chat_cdp_async(
             reply=extracted_md,
             title=page_title,
             user_bubble_verified=user_verified,
+            web_mode=active_mode,
             screenshot_path=saved_shot,
             turn_count=int(state.get("userCount", before_user_count + 1)),
         )
@@ -897,6 +986,7 @@ async def _run_chat_cdp_async(
 def run_chat_cdp(
     prompt: str,
     *,
+    web_mode: str = "chat",
     conversation_id: str | None = None,
     conversation_url: str | None = None,
     attachments: list[str] | None = None,
@@ -904,10 +994,11 @@ def run_chat_cdp(
     timeout_seconds: int | None = None,
     close_tab_after: bool = False,
 ) -> ChatRunResult:
-    """Synchronous entry point for ChatGPT Web CDP automation."""
+    """Synchronous entry point for ChatGPT Web CDP automation (supports 'chat' and 'work')."""
     return asyncio.run(
         _run_chat_cdp_async(
             prompt,
+            web_mode=web_mode,
             conversation_id=conversation_id,
             conversation_url=conversation_url,
             attachments=attachments,

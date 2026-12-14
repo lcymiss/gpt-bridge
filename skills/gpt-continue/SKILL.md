@@ -13,5 +13,5 @@ Run `bridge.py continue` with `BypassSandbox: true`:
 python "%USERPROFILE%/.gemini/config/skills/gpt-bridge/scripts/bridge.py" continue "<ref>" --prompt-file "<utf8-prompt-file>"
 ```
 
-- Or use `--last --mode chat|codex` for the most recent conversation.
+- Or use `--last --mode chat|work|codex` for the most recent conversation.
 - If exit code is `4` (ambiguous title match), present the candidate list to the user and ask which session to continue instead of guessing.

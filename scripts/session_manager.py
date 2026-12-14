@@ -20,7 +20,7 @@ from common import (
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
-    mode TEXT NOT NULL CHECK(mode IN ('chat', 'codex')),
+    mode TEXT NOT NULL CHECK(mode IN ('chat', 'work', 'codex')),
     external_id TEXT,
     title TEXT NOT NULL,
     project TEXT DEFAULT '',
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     task_id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
     parent_task_id TEXT DEFAULT '',
-    mode TEXT NOT NULL CHECK(mode IN ('chat', 'codex')),
+    mode TEXT NOT NULL CHECK(mode IN ('chat', 'work', 'codex')),
     status TEXT NOT NULL CHECK(status IN ('queued', 'running', 'needs_auth', 'completed', 'failed', 'cancelled')),
     idempotency_key TEXT DEFAULT '',
     title TEXT NOT NULL,
@@ -140,6 +140,34 @@ class SessionManager:
     def _init_db(self) -> None:
         with self._connect(immediate=False) as conn:
             conn.executescript(SCHEMA_SQL)
+            self._migrate_work_mode_if_needed(conn)
+
+    def _migrate_work_mode_if_needed(self, conn: sqlite3.Connection) -> None:
+        """Losslessly upgrade legacy ('chat', 'codex') CHECK constraints to ('chat', 'work', 'codex')."""
+        rows = conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' AND name IN ('sessions', 'tasks')"
+        ).fetchall()
+        needs_migration = any(
+            r["sql"] and "'work'" not in r["sql"] for r in rows
+        )
+        if not needs_migration:
+            return
+        conn.execute("PRAGMA foreign_keys=OFF;")
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute("ALTER TABLE tasks RENAME TO tasks_old;")
+            conn.execute("ALTER TABLE sessions RENAME TO sessions_old;")
+            conn.executescript(SCHEMA_SQL)
+            conn.execute("INSERT INTO sessions SELECT * FROM sessions_old;")
+            conn.execute("INSERT INTO tasks SELECT * FROM tasks_old;")
+            conn.execute("DROP TABLE tasks_old;")
+            conn.execute("DROP TABLE sessions_old;")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys=ON;")
 
     def _next_task_id(self, conn: sqlite3.Connection) -> str:
         prefix = f"GPT-{local_date_tag()}-"

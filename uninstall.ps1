@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = "Stop"
 $skillsRoot = Join-Path $env:USERPROFILE ".gemini\config\skills"
 $routerSkills = @(
-    "gpt-chat", "gpt-codex", "gpt-ask", "gpt-send", "gpt-continue",
+    "gpt-chat", "gpt-work", "gpt-codex", "gpt-ask", "gpt-send", "gpt-continue",
     "gpt-list", "gpt-open", "gpt-status", "gpt-result", "gpt-review", "gpt-doctor"
 )
 
