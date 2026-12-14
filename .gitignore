@@ -1,0 +1,31 @@
+# Runtime state, browser profiles, sessions, logs, and backups (NEVER commit!)
+data/
+logs/
+backups/
+chrome-profile/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.bak
+*.png
+*.jpg
+*.jpeg
+
+# Secrets & local config
+.env
+.env.*
+auth.json
+mcp_config.json
+*secret*
+*token*
+*cookie*
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.DS_Store
+Thumbs.db

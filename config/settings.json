@@ -1,0 +1,42 @@
+{
+  "version": "1.0.0",
+  "codex": {
+    "default_model": null,
+    "default_effort": null,
+    "default_sandbox": "read-only",
+    "default_backend": "exec",
+    "disable_websockets": true,
+    "disable_node_repl": true,
+    "approval_policy": "never",
+    "skip_git_repo_check": true,
+    "timeout_seconds": 300
+  },
+  "chat": {
+    "engine": "cdp",
+    "base_url": "https://chatgpt.com/",
+    "cdp_host": "127.0.0.1",
+    "cdp_port": 9229,
+    "chrome_path": null,
+    "profile_dir": "data/chrome-profile",
+    "completion_stable_ms": 2500,
+    "max_wait_seconds": 300,
+    "poll_interval_ms": 500,
+    "open_in_desktop_after_create": false
+  },
+  "desktop": {
+    "app_alias": "chatgpt-desktop.exe",
+    "codex_uri_scheme": "codex",
+    "prefer_app_uri_handler": true
+  },
+  "storage": {
+    "db_path": "data/sessions.db",
+    "results_dir": "logs/results",
+    "screenshots_dir": "logs/screenshots",
+    "store_full_prompt_in_db": false,
+    "max_title_length": 80
+  },
+  "safety": {
+    "max_recursion_depth": 1,
+    "allow_write_by_default": false
+  }
+}
